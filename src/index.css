@@ -1,0 +1,202 @@
+@import 'tailwindcss';
+
+/*
+  CEFMS design tokens. Direction: iOS "hybrid" — frosted glass only on navigation chrome
+  (sidebar, top bar, dialogs, toasts); data lives on solid white grouped surfaces over the
+  iOS system-gray canvas. Glass here is a web approximation of Apple's materials
+  (backdrop-filter + layered highlights), not an Apple-issued implementation.
+*/
+@theme {
+  /* SF Pro on Apple devices; Plus Jakarta Sans everywhere else. */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Fira Code', ui-monospace, SFMono-Regular, monospace;
+
+  /* The one action color — campus teal. 700 = fills and text links, 600 = marks only. */
+  --color-brand-50: #effcf9;
+  --color-brand-100: #cdf4ec;
+  --color-brand-200: #9de8da;
+  --color-brand-300: #62d2c1;
+  --color-brand-500: #16a596;
+  --color-brand-600: #0e877c;
+  --color-brand-700: #0f6c64;
+  --color-brand-800: #115650;
+  --color-brand-900: #0d3f3b;
+
+  /* iOS grouped canvas + solid content surfaces */
+  --color-canvas: #f2f2f7;
+  --color-surface: #ffffff;
+  --color-line: #e5e5ea;
+  --color-line-strong: #d1d1d6;
+  --color-ink: #111114;
+  --color-ink-2: #3a3a40;
+  --color-muted: #66666e;      /* 5.6:1 on white, 5.1:1 on canvas */
+  --color-placeholder: #75757d; /* 4.6:1 on white */
+  --color-hatch-a: #f2f2f5;
+  --color-hatch-b: #e6e6ea;
+
+  --radius-card: 16px;
+  --radius-field: 10px;
+  --shadow-pop: 0 24px 60px -16px rgb(17 40 38 / 0.28), 0 2px 8px rgb(17 40 38 / 0.08);
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+    /* Logo "ticket" notch — the brand's single secondary hue. */
+    --ticket: #f97316;
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply text-ink font-sans antialiased;
+    font-size: 15px;
+    line-height: 1.5;
+    letter-spacing: -0.005em;
+    /* Soft color "wallpaper" under the glass sidebar; fades into the grouped canvas. */
+    background-color: var(--color-canvas);
+    background-image:
+      radial-gradient(420px 360px at 0% 6%, rgb(45 212 191 / 0.30), transparent 70%),
+      radial-gradient(380px 320px at 2% 62%, rgb(251 146 60 / 0.22), transparent 70%),
+      radial-gradient(360px 300px at 6% 100%, rgb(96 165 250 / 0.22), transparent 70%);
+    background-attachment: fixed;
+  }
+  h1, h2, h3, h4 {
+    @apply text-ink;
+    letter-spacing: -0.022em;
+    text-wrap: balance;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-brand-100);
+  }
+  input[type='date']::-webkit-calendar-picker-indicator,
+  input[type='time']::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.6;
+  }
+}
+
+@layer components {
+  /* Solid iOS grouped surface: white, rounded, no border. */
+  .card {
+    @apply rounded-[var(--radius-card)] bg-surface;
+    box-shadow: 0 0 0 0.5px rgb(17 17 20 / 0.06);
+  }
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+  .field-input {
+    @apply block w-full rounded-[var(--radius-field)] border border-line-strong bg-white px-3 text-[15px] text-ink placeholder:text-placeholder
+      transition-[border-color,box-shadow] duration-150 outline-none
+      hover:border-zinc-400 focus:border-brand-500 focus:ring-3 focus:ring-brand-100
+      disabled:cursor-not-allowed disabled:bg-zinc-50 disabled:text-zinc-500;
+    min-height: 40px;
+  }
+  .field-input[aria-invalid='true'] {
+    @apply border-red-500 focus:ring-red-100;
+  }
+  @media (pointer: coarse) {
+    .field-input {
+      min-height: 44px;
+    }
+  }
+
+  /* Glass material (navigation layer only). */
+  .glass {
+    background:
+      linear-gradient(160deg, rgb(255 255 255 / 0.62), rgb(255 255 255 / 0.42)),
+      rgb(255 255 255 / 0.25);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+    backdrop-filter: blur(28px) saturate(180%);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.85),
+      inset 0 0 0 0.5px rgb(255 255 255 / 0.6),
+      0 0 0 0.5px rgb(17 40 38 / 0.08);
+  }
+  /* Thicker glass for dialogs and toasts so text stays fully readable. */
+  .glass-thick {
+    background: rgb(255 255 255 / 0.86);
+    -webkit-backdrop-filter: blur(40px) saturate(180%);
+    backdrop-filter: blur(40px) saturate(180%);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.9), var(--shadow-pop);
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .glass, .glass-thick { background: rgb(250 250 252 / 0.97); }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .glass, .glass-thick {
+      background: rgb(250 250 252);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
+  /* Diagonal stripes for rooms that cannot be booked. */
+  .hatch {
+    background: repeating-linear-gradient(135deg, var(--color-hatch-a) 0 5px, var(--color-hatch-b) 5px 10px);
+  }
+
+  /* Hide the scrollbar of horizontally scrollable chip rows while keeping them scrollable. */
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+dialog::backdrop {
+  background: rgb(17 17 20 / 0.32);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+dialog[open] {
+  animation: sheet-in 280ms cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+@keyframes sheet-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes shimmer {
+  100% { transform: translateX(100%); }
+}
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: #ececf0;
+  border-radius: 6px;
+}
+.skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.75), transparent);
+  animation: shimmer 1.3s infinite;
+}
+
+/* Reduced motion: drop movement, keep state feedback (dialogs still fade in). */
+@media (prefers-reduced-motion: reduce) {
+  dialog[open] {
+    animation: fade-in 160ms ease-out;
+  }
+  .skeleton::after {
+    animation: none;
+  }
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition-property: color, background-color, border-color, opacity, box-shadow !important;
+  }
+  .animate-spin {
+    animation-duration: 2.4s;
+  }
+}

@@ -1,0 +1,233 @@
+rules_version = '2';
+
+// CEFMS — Cloud Firestore Security Rules
+// Roles: admin (manage everything), officer (manage own organizations and their events),
+// student (browse approved events and register). Every write is also validated here,
+// so a modified client cannot bypass the checks the UI performs.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Helpers ----------
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function userPath(id) { return /databases/$(database)/documents/users/$(id); }
+    function hasProfile() { return signedIn() && exists(userPath(uid())); }
+    function me() { return get(userPath(uid())).data; }
+    function active() { return hasProfile() && me().status == 'active'; }
+    function isAdmin() { return active() && me().role == 'admin'; }
+    function isOfficer() { return active() && me().role == 'officer'; }
+    function isStaff() { return isAdmin() || isOfficer(); }
+    function org(orgId) { return get(/databases/$(database)/documents/organizations/$(orgId)).data; }
+    function officerOf(orgId) { return isOfficer() && uid() in org(orgId).officerIds; }
+    function canManageOrg(orgId) { return isAdmin() || officerOf(orgId); }
+
+    function data() { return request.resource.data; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function str(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+    function optStr(m, k, max) { return !(k in m) || (m[k] is string && m[k].size() <= max); }
+    function validDate(d) { return d is string && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
+    function validTime(t) { return t is string && t.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'); }
+    function validRange(m) { return validDate(m.date) && validTime(m.startTime) && validTime(m.endTime) && m.startTime < m.endTime; }
+
+    // ---------- users ----------
+    function validUser(m) {
+      return str(m.displayName, 2, 80)
+        && str(m.email, 3, 120)
+        && m.role in ['admin', 'officer', 'student']
+        && m.status in ['active', 'inactive']
+        && optStr(m, 'studentId', 30)
+        && optStr(m, 'department', 80)
+        && optStr(m, 'yearLevel', 20)
+        && optStr(m, 'phone', 30);
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn() && (userId == uid() || isAdmin());
+
+      // Self-registration always creates a Student, except the very first account,
+      // which becomes the Administrator together with meta/bootstrap (atomic batch).
+      allow create: if signedIn() && userId == uid() && validUser(data())
+        && data().uid == uid() && data().status == 'active'
+        && (
+          data().role == 'student'
+          || (data().role == 'admin'
+              && !exists(/databases/$(database)/documents/meta/bootstrap)
+              && getAfter(/databases/$(database)/documents/meta/bootstrap).data.adminUid == uid())
+        );
+
+      // Users edit their own profile but never their role, status or identity fields.
+      allow update: if validUser(data()) && (
+        isAdmin()
+        || (userId == uid() && active() && !changed().hasAny(['role', 'status', 'uid', 'email', 'createdAt']))
+      );
+
+      allow delete: if isAdmin() && userId != uid();
+    }
+
+    // First-run marker: records which account became the initial administrator.
+    match /meta/bootstrap {
+      allow read: if signedIn();
+      allow create: if signedIn() && data().adminUid == uid()
+        && getAfter(userPath(uid())).data.role == 'admin';
+      allow update, delete: if false;
+    }
+
+    // ---------- organizations ----------
+    function validOrg(m) {
+      return str(m.name, 2, 120)
+        && m.nameLower == m.name.lower()
+        && str(m.acronym, 1, 20)
+        && m.category in ['Academic', 'Cultural', 'Sports', 'Religious', 'Service', 'Special Interest', 'Student Government']
+        && m.status in ['active', 'inactive', 'suspended']
+        && str(m.description, 0, 2000)
+        && str(m.adviserName, 0, 120)
+        && optStr(m, 'adviserEmail', 120)
+        && str(m.president, 0, 120)
+        && m.officerIds is list;
+    }
+
+    match /organizations/{orgId} {
+      allow read: if active();
+      allow create: if isStaff() && validOrg(data()) && data().createdBy == uid()
+        && (isAdmin() || uid() in data().officerIds);
+      allow update: if validOrg(data()) && (
+        isAdmin()
+        || (officerOf(orgId) && !changed().hasAny(['officerIds', 'createdBy', 'createdAt']))
+      );
+      allow delete: if isAdmin();
+    }
+
+    // ---------- rooms ----------
+    function validRoom(m) {
+      return str(m.name, 1, 80)
+        && m.nameLower == m.name.lower()
+        && str(m.building, 1, 80)
+        && m.capacity is int && m.capacity >= 1 && m.capacity <= 5000
+        && m.roomType in ['Classroom', 'Laboratory', 'Auditorium', 'Gymnasium', 'Conference Room', 'Function Hall', 'Open Area']
+        && m.equipment is list && m.equipment.size() <= 30
+        && m.status in ['available', 'maintenance', 'unavailable'];
+    }
+
+    match /rooms/{roomId} {
+      allow read: if active();
+      allow create, update: if isAdmin() && validRoom(data());
+      allow delete: if isAdmin();
+    }
+
+    // ---------- events ----------
+    function validEvent(m) {
+      return str(m.title, 3, 150)
+        && m.titleLower == m.title.lower()
+        && str(m.description, 0, 3000)
+        && str(m.organizationId, 1, 128)
+        && str(m.roomId, 1, 128)
+        && validRange(m)
+        && m.expectedParticipants is int && m.expectedParticipants >= 1 && m.expectedParticipants <= 10000
+        && m.status in ['draft', 'pending', 'approved', 'rejected', 'cancelled', 'completed'];
+    }
+
+    match /events/{eventId} {
+      // Students only ever see approved or completed events.
+      allow read: if isStaff() || (active() && resource.data.status in ['approved', 'completed']);
+
+      allow create: if isStaff() && validEvent(data())
+        && canManageOrg(data().organizationId)
+        && data().status in ['draft', 'pending']
+        && data().createdBy == uid();
+
+      allow update: if validEvent(data()) && (
+        isAdmin()
+        || (officerOf(resource.data.organizationId)
+            && canManageOrg(data().organizationId)
+            && !changed().hasAny(['createdBy', 'createdAt', 'reviewedBy', 'reviewedAt', 'reviewNote'])
+            && (
+              // editing / submitting while not yet approved
+              (resource.data.status in ['draft', 'pending', 'rejected'] && data().status in ['draft', 'pending', 'cancelled'])
+              // after approval an officer may only close the event out
+              || (resource.data.status == 'approved' && data().status in ['cancelled', 'completed']
+                  && changed().hasOnly(['status', 'updatedAt']))
+            ))
+      );
+
+      allow delete: if isAdmin()
+        || (officerOf(resource.data.organizationId) && resource.data.status in ['draft', 'rejected', 'cancelled']);
+    }
+
+    // ---------- reservations ----------
+    function validReservation(m) {
+      return str(m.roomId, 1, 128)
+        && str(m.organizationId, 1, 128)
+        && validRange(m)
+        && str(m.purpose, 3, 500)
+        && m.status in ['pending', 'approved', 'rejected', 'cancelled'];
+    }
+
+    match /reservations/{resId} {
+      allow read: if isStaff();
+      allow create: if isStaff() && validReservation(data())
+        && data().status == 'pending'
+        && data().requestedBy == uid()
+        && canManageOrg(data().organizationId);
+      // Approve / reject is admin-only and runs in a transaction with roomSchedules.
+      allow update: if validReservation(data()) && (
+        isAdmin()
+        || (resource.data.requestedBy == uid() && resource.data.status == 'pending'
+            && data().status == 'cancelled' && changed().hasOnly(['status', 'updatedAt']))
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Per room, per day list of APPROVED time slots. Written only inside the admin
+    // approval transaction, which is what guarantees no two approved reservations overlap.
+    match /roomSchedules/{scheduleId} {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+
+    // ---------- registrations ----------
+    match /registrations/{regId} {
+      // `resource == null` lets a student check whether their own <eventId>_<uid>
+      // registration exists yet; a missing document reveals nothing.
+      allow read: if isStaff() || (active() && (resource == null || resource.data.userId == uid()));
+
+      // Document ID is "<eventId>_<uid>", which makes double registration impossible.
+      allow create: if active()
+        && regId == data().eventId + '_' + uid()
+        && data().userId == uid()
+        && data().status == 'registered'
+        && str(data().userName, 1, 80)
+        && get(/databases/$(database)/documents/events/$(data().eventId)).data.status == 'approved';
+
+      allow update: if isAdmin()
+        || (resource.data.userId == uid() && active()
+            && data().status in ['registered', 'cancelled']
+            && changed().hasOnly(['status', 'updatedAt', 'cancelledAt', 'registeredAt'])
+            && (data().status == 'cancelled'
+                || get(/databases/$(database)/documents/events/$(resource.data.eventId)).data.status == 'approved'));
+
+      allow delete: if isAdmin();
+    }
+
+    // ---------- attendance ----------
+    function validAttendance(m) {
+      return str(m.eventId, 1, 128)
+        && str(m.userId, 1, 128)
+        && str(m.organizationId, 1, 128)
+        && m.status in ['present', 'late', 'absent']
+        && m.recordedBy == uid();
+    }
+
+    match /attendance/{attId} {
+      allow read: if isStaff() || (active() && resource.data.userId == uid());
+      allow create, update: if validAttendance(data()) && canManageOrg(data().organizationId)
+        && attId == data().eventId + '_' + data().userId
+        && get(/databases/$(database)/documents/events/$(data().eventId)).data.organizationId == data().organizationId;
+      allow delete: if isAdmin() || officerOf(resource.data.organizationId);
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,8 @@
+node_modules
+dist
+.env.local
+.env.emulator
+.firebase
+*.log
+docs/EMULATOR-TEST-ACCOUNTS.md
+.claude

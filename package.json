@@ -1,0 +1,36 @@
+{
+  "name": "cefms",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Campus Event and Facilities Management System — React + Firebase (Auth + Cloud Firestore)",
+  "scripts": {
+    "dev": "vite --port 5180",
+    "dev:emulator": "vite --port 5181 --mode emulator",
+    "emulators": "firebase emulators:start --only auth,firestore --project demo-cefms",
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc -b --noEmit",
+    "preview": "vite preview --port 5180",
+    "deploy:rules": "firebase deploy --only firestore:rules,firestore:indexes",
+    "deploy:hosting": "npm run build && firebase deploy --only hosting"
+  },
+  "dependencies": {
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "@fontsource/fira-code": "^5.3.1",
+    "firebase": "^12.19.0",
+    "lucide-react": "^1.88.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^7.18.7",
+    "sonner": "^2.0.8"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~5.9",
+    "vite": "^8.4.1"
+  }
+}
