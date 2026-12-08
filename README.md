@@ -4,6 +4,9 @@ A web application for college organizations to manage organizations, reserve cam
 rooms, run events through approval, register participants and record attendance.
 Built with **React + TypeScript** on **Firebase Authentication** and **Cloud Firestore**.
 
+**Live:** https://cefms.vercel.app — every push to `main` deploys automatically on Vercel.
+Pull requests and other branches get their own preview URLs.
+
 - Proposal: [docs/PROPOSAL.md](docs/PROPOSAL.md)
 - Database design (collections, sample documents, relationships, rules): [docs/DATABASE-DESIGN.md](docs/DATABASE-DESIGN.md)
 - Live demo script and testing checklist: [docs/DEMO-AND-TESTING.md](docs/DEMO-AND-TESTING.md)
